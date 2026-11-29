@@ -4,8 +4,15 @@ import (
 	"bufio"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
+)
+
+const (
+	RESET = "\033[0m"
+	RED   = "\033[31m"
+	GREEN = "\033[32m"
 )
 
 func main() {
@@ -14,8 +21,16 @@ func main() {
 		panic(err)
 	}
 
-	for _, dif := range diffs {
-		fmt.Printf("File: %s\nStatus: %s\nAdded: %v\nDeleted: %v\n\n", dif.Name, dif.Status, dif.NewLines, dif.DeletedLines)
+	for _, diff := range diffs {
+		content, err := diff.HighlightedFiles()
+		if err != nil {
+			panic(err)
+		}
+
+		fmt.Printf("%s New File:\n", diff.Name)
+		for _, newFileLine := range content.newContent {
+			fmt.Println(newFileLine)
+		}
 	}
 }
 
@@ -112,7 +127,7 @@ func (d *DiffFile) FindFileHashes() error {
 		return err
 	}
 
-	line, foundLine := ExtractLine(string(resp), "index")
+	line, foundLine := extractLine(string(resp), "index")
 	if !foundLine {
 		return fmt.Errorf("index line not found")
 	}
@@ -129,14 +144,108 @@ func (d *DiffFile) FindFileHashes() error {
 	return nil
 }
 
-func ExtractLine(text, lineStart string) (string, bool) {
+func extractLine(text, lineStart string) (string, bool) {
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	for scanner.Scan() {
 		currentLine := scanner.Text()
-		if strings.HasSuffix(currentLine, lineStart) {
+		if strings.HasPrefix(currentLine, lineStart) {
 			return currentLine, true
 		}
 	}
 
 	return "", false
+}
+
+// I want the old file hunk and the new file hunk
+type FileContent struct {
+	oldContent []string
+	newContent []string
+}
+
+func (d *DiffFile) HighlightedFiles() (*FileContent, error) {
+	resp, err := exec.Command("git", "diff", d.Name).Output()
+	if err != nil {
+		return nil, err
+	}
+
+	type changeCoords struct {
+		NewStart int
+		OldStart int
+		NewLen   int
+		OldLen   int
+	}
+
+	var changes []*changeCoords
+	for _, line := range strings.Split(string(resp), "\n") {
+		if strings.HasPrefix(line, "@@") {
+			cutLine, hasPrefix := strings.CutPrefix(line, "@@")
+			if hasPrefix {
+				coord, _, _ := strings.Cut(cutLine, "@@")
+				//coord is "-10,6 +10,7"
+
+				var hunkRe = regexp.MustCompile(`-(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))?`)
+
+				m := hunkRe.FindStringSubmatch(coord)
+				// m[1] = oldStart, m[2] = oldCount ("" means 1)
+				// m[3] = newStart, m[4] = newCount ("" means 1)
+
+				newStart, _ := strconv.Atoi(m[3])
+				oldStart, _ := strconv.Atoi(m[1])
+				newCount := 1
+				if m[4] != "" {
+					newCount, _ = strconv.Atoi(m[4])
+				}
+				oldCount := 1
+				if m[2] != "" {
+					oldCount, _ = strconv.Atoi(m[4])
+				}
+
+				change := &changeCoords{
+					NewStart: newStart,
+					OldStart: oldStart,
+					NewLen:   newCount,
+					OldLen:   oldCount,
+				}
+
+				changes = append(changes, change)
+			}
+		}
+	}
+
+	oldContent, err := exec.Command("git", "show", d.OldHash).Output()
+	if err != nil {
+		return nil, err
+	}
+
+	oldLines := strings.Split(string(oldContent), "\n")
+	for _, change := range changes {
+		for i := change.OldStart; i < change.OldStart+change.OldLen; i++ {
+			idx := i - 1
+			if idx >= 0 && idx < len(oldLines) {
+				oldLines[idx] = RED + oldLines[idx] + RESET
+			}
+		}
+	}
+
+	newContent, err := exec.Command("git", "show", d.NewHash).Output()
+	if err != nil {
+		return nil, err
+	}
+
+	newLines := strings.Split(string(newContent), "\n")
+	for _, change := range changes {
+		for i := change.NewStart; i < change.NewStart+change.NewLen; i++ {
+			idx := i - 1
+			if idx >= 0 && idx < len(newLines) {
+				newLines[idx] = RED + newLines[idx] + RESET
+			}
+		}
+	}
+
+	fileContent := &FileContent{
+		oldContent: oldLines,
+		newContent: newLines,
+	}
+
+	return fileContent, nil
 }

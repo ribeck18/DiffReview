@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -31,10 +32,8 @@ type DiffFile struct {
 	NewLines     int
 	DeletedLines int
 	Status       DiffStatus
-	//New file content seprated by "\n"
-	NewFile []string
-	//Old file content seprated by "\n"
-	OldFile []string
+	NewHash      string
+	OldHash      string
 }
 
 // TODO: Add functionality here to get the full content of the old and new versions of the file so that i can later show them side by side.
@@ -97,5 +96,47 @@ func GetDiffs() ([]*DiffFile, error) {
 		}
 	}
 
+	for _, diff := range diffs {
+		if err := diff.FindFileHashes(); err != nil {
+			return nil, fmt.Errorf("failed to find diff file hashes: %w", err)
+		}
+	}
+
 	return diffs, nil
+}
+
+func (d *DiffFile) FindFileHashes() error {
+	name := d.Name
+	resp, err := exec.Command("git", "diff", name).Output()
+	if err != nil {
+		return err
+	}
+
+	line, foundLine := ExtractLine(string(resp), "index")
+	if !foundLine {
+		return fmt.Errorf("index line not found")
+	}
+
+	values := strings.Fields(line)
+	oldHash, newHash, hasSep := strings.Cut(values[1], "..")
+	if !hasSep {
+		return fmt.Errorf("'..' seperator could not be found in index line")
+	}
+
+	d.NewHash = newHash
+	d.OldHash = oldHash
+
+	return nil
+}
+
+func ExtractLine(text, lineStart string) (string, bool) {
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	for scanner.Scan() {
+		currentLine := scanner.Text()
+		if strings.HasSuffix(currentLine, lineStart) {
+			return currentLine, true
+		}
+	}
+
+	return "", false
 }

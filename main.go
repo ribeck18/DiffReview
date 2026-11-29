@@ -37,6 +37,7 @@ type DiffFile struct {
 	OldFile []string
 }
 
+// TODO: Add functionality here to get the full content of the old and new versions of the file so that i can later show them side by side.
 func GetDiffs() ([]*DiffFile, error) {
 	resp, err := exec.Command("git", "diff", "--numstat").Output()
 	if err != nil {

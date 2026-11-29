@@ -1,5 +1,5 @@
 package main
 
-func fake2() {
+func fake67() {
 
 }

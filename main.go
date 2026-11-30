@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -10,9 +11,12 @@ import (
 )
 
 const (
-	RESET = "\033[0m"
-	RED   = "\033[31m"
-	GREEN = "\033[32m"
+	RESET     = "\033[0m"
+	RED       = "\033[31m"
+	GREEN     = "\033[32m"
+	RED_BG    = "\033[41m"
+	GREEN_BG  = "\033[42m"
+	CLEAR_EOL = "\033[K"
 )
 
 func main() {
@@ -222,12 +226,17 @@ func (d *DiffFile) HighlightedFiles() (*FileContent, error) {
 		for i := change.OldStart; i < change.OldStart+change.OldLen; i++ {
 			idx := i - 1
 			if idx >= 0 && idx < len(oldLines) {
-				oldLines[idx] = RED + oldLines[idx] + RESET
+				oldLines[idx] = RED_BG + oldLines[idx] + RESET
 			}
 		}
 	}
 
-	newContent, err := exec.Command("git", "show", d.NewHash).Output()
+	// newContent, err := exec.Command("git", "show", d.NewHash).Output()
+	// if err != nil {
+	// 	return nil, err
+	// }
+
+	newContent, err := os.ReadFile(d.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +246,7 @@ func (d *DiffFile) HighlightedFiles() (*FileContent, error) {
 		for i := change.NewStart; i < change.NewStart+change.NewLen; i++ {
 			idx := i - 1
 			if idx >= 0 && idx < len(newLines) {
-				newLines[idx] = RED + newLines[idx] + RESET
+				newLines[idx] = GREEN_BG + newLines[idx] + RESET
 			}
 		}
 	}

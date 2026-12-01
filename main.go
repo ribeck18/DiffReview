@@ -6,8 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/term"
 )
 
 const (
@@ -26,14 +30,18 @@ func main() {
 	}
 
 	for _, diff := range diffs {
-		content, err := diff.HighlightedFiles()
-		if err != nil {
-			panic(err)
-		}
+		// content, err := diff.HighlightedFiles()
+		// if err != nil {
+		// 	panic(err)
+		// }
+		//
+		// fmt.Printf("%s New File:\n", diff.Name)
+		// for _, newFileLine := range content.newContent {
+		// 	fmt.Println(newFileLine)
+		// }
 
-		fmt.Printf("%s New File:\n", diff.Name)
-		for _, newFileLine := range content.newContent {
-			fmt.Println(newFileLine)
+		if err := diff.DisplayComparedFiles(); err != nil {
+			panic(err)
 		}
 	}
 }
@@ -257,4 +265,69 @@ func (d *DiffFile) HighlightedFiles() (*FileContent, error) {
 	}
 
 	return fileContent, nil
+}
+
+func (d *DiffFile) DisplayComparedFiles() error {
+	content, err := d.HighlightedFiles()
+	if err != nil {
+		return err
+	}
+
+	tWidth, _, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil {
+		return err
+	}
+
+	//Make sure that the column will be in the middle
+	if tWidth%2 == 0 {
+		tWidth = tWidth - 1
+	}
+
+	content.oldContent = sliceLinesToMaxLen(content.oldContent, tWidth/2)
+	content.newContent = sliceLinesToMaxLen(content.newContent, tWidth/2)
+
+	longest := max(len(content.oldContent), len(content.newContent))
+
+	fmt.Printf("Longest: %v", longest)
+
+	for i := range longest {
+		oldLine := ""
+		newLine := ""
+		if len(content.oldContent) > i {
+			oldLine = content.oldContent[i]
+		}
+		if len(content.newContent) > i {
+			newLine = content.newContent[i]
+		}
+
+		fmt.Println(oldLine + "|" + newLine)
+	}
+
+	return nil
+}
+
+func sliceLinesToMaxLen(lines []string, maxLen int) []string {
+	var newLines []string
+
+	for i, line := range lines {
+		line = strings.ReplaceAll(line, "\t", "    ")
+		newLine := strconv.Itoa(i+1) + ": " + line
+		length := utf8.RuneCountInString(line)
+
+		if length > maxLen {
+			lineBytes := []byte(line)
+			splitLine := slices.Insert(lineBytes, maxLen-1, '\n')
+			newLine = string(splitLine)
+			if length > (maxLen)*2 {
+				splitPoint := (maxLen - 1) + (maxLen - 1)
+				splitLine = slices.Insert(lineBytes, splitPoint, '\n')
+				newLine = string(splitLine)
+			}
+		}
+
+		newLines = append(newLines, newLine)
+
+	}
+
+	return newLines
 }
